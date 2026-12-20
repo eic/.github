@@ -1,7 +1,8 @@
 # Syncs the ePIC Review Board (https://github.com/orgs/eic/projects/19)
 # for all eic org repositories.
 #
-# Runs every 15 minutes. Requires an org secret EPIC_REVIEW_BOARD_TOKEN
+# Runs every 15 minutes; keepalive-scheduled-workflows.yml keeps that
+# schedule from being disabled for inactivity. Requires an org secret EPIC_REVIEW_BOARD_TOKEN
 # containing a PAT with scopes: project, repo, read:org.
 #
 # What this workflow does:
@@ -53,21 +54,6 @@ jobs:
       OPT_APPROVED:           "cf951501"
 
     steps:
-      # ------------------------------------------------------------------
-      # Keepalive – GitHub disables scheduled workflows in public repos
-      # after 60 days without repository activity. This repo changes
-      # rarely, which is what stopped the schedule on 2026-07-29 (60 days
-      # after the previous commit). Re-enabling the workflow on every
-      # run here resets that timer. Skipped when called from another repo
-      # via workflow_call (github.repository is then the caller).
-      # ------------------------------------------------------------------
-      - name: Keep scheduled workflow enabled
-        if: github.repository == 'eic/.github'
-        continue-on-error: true
-        run: |
-          gh api -X PUT \
-            "repos/${{ github.repository }}/actions/workflows/sync-epic-review-board.yml/enable"
-
       # ------------------------------------------------------------------
       # Step 1 – Add any open PR with an active team review request that
       #           is not yet on the board.

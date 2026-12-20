@@ -1,0 +1,41 @@
+# Keeps the scheduled workflows in this repository enabled.
+#
+# GitHub disables scheduled workflows in public repositories after 60 days
+# without repository activity. This repository changes rarely, which is how
+# the ePIC Review Board sync stopped on 2026-07-29. Re-enabling a workflow
+# through the API resets that timer, so this workflow re-enables the
+# scheduled workflows listed below, and itself, once a week.
+#
+# This is a separate workflow because sync-epic-review-board.yml is also a
+# reusable workflow: requesting actions: write there would make it fail to
+# start when called from other repositories with narrower permissions.
+
+name: Keep scheduled workflows enabled
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  keepalive:
+    name: Re-enable scheduled workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Re-enable workflows
+        run: |
+          set -euo pipefail
+          for WORKFLOW in \
+            keepalive-scheduled-workflows.yml \
+            sync-epic-review-board.yml
+          do
+            echo "Enabling $WORKFLOW"
+            gh api -X PUT \
+              "repos/${{ github.repository }}/actions/workflows/$WORKFLOW/enable"
+          done
