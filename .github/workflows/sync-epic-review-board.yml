@@ -28,14 +28,20 @@ permissions:
 
 # Prevent concurrent runs from racing while editing the same project board.
 # Queues a new run rather than cancelling in-progress ones.
+# The repository is part of the group name so that callers via workflow_call
+# each get their own group (and so we no longer share the old group name, in
+# which run 31044858552 has been stuck in a pre-queued state since 2026-08-05).
 concurrency:
-  group: epic-review-board-sync
+  group: epic-review-board-sync-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
   sync:
     name: Sync PR review status
     runs-on: ubuntu-latest
+    # A hung run would otherwise hold the concurrency group for up to 6 hours
+    # and block every scheduled run behind it.
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ secrets.EPIC_REVIEW_BOARD_TOKEN }}
       PROJECT_NUMBER: "19"
@@ -48,6 +54,21 @@ jobs:
 
     steps:
       # ------------------------------------------------------------------
+      # Keepalive – GitHub disables scheduled workflows in public repos
+      # after 60 days without repository activity. This repo changes
+      # rarely, which is what stopped the schedule on 2026-07-29 (60 days
+      # after the previous commit). Re-enabling the workflow on every
+      # run here resets that timer. Skipped when called from another repo
+      # via workflow_call (github.repository is then the caller).
+      # ------------------------------------------------------------------
+      - name: Keep scheduled workflow enabled
+        if: github.repository == 'eic/.github'
+        continue-on-error: true
+        run: |
+          gh api -X PUT \
+            "repos/${{ github.repository }}/actions/workflows/sync-epic-review-board.yml/enable"
+
+      # ------------------------------------------------------------------
       # Step 1 – Add any open PR with an active team review request that
       #           is not yet on the board.
       # ------------------------------------------------------------------
@@ -56,12 +77,14 @@ jobs:
           set -euo pipefail
 
           mapfile -t URLS < <(
-            # When triggered by a per-repo real-time event (workflow_call),
-            # scope the search to that repo only to avoid an unnecessary
-            # org-wide scan on every review submission.
-            if [ "${{ github.event_name }}" = "workflow_call" ]; then
+            # When called from another repo (workflow_call), scope the
+            # search to that repo only to avoid an unnecessary org-wide scan
+            # on every review submission. Note: in a called workflow
+            # github.event_name is the caller's event (e.g. pull_request),
+            # never "workflow_call", so test the repository instead.
+            if [ "${{ github.repository }}" != "eic/.github" ]; then
               gh search prs \
-                --repo "${{ github.event.repository.full_name }}" \
+                --repo "${{ github.repository }}" \
                 --review-requested eic/epic-review-team --state open \
                 --json url --limit 1000 --jq '.[].url' \
                 -- -is:draft
